@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Nets: cricket practice tracker</title>
+<meta name="claude:search" content="A personal cricket practice tracker. After a net session, type in one summary line per batter (runs, balls, fours, sixes, dots, how out) and per bowler (overs, runs, wickets, maidens, extras) and it works out strike rate, average, economy, best bowling and progress across practices. For friends practising, not for recording matches.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#f2f4ee;--card:#fff;--ink:#1c271e;--mut:#5d6b5f;--line:#d5dccf;--acc:#2e6b3f;--ball:#b3261e;--onacc:#fff;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#121813;--card:#1a221b;--ink:#e6ece3;--mut:#9aa89c;--line:#2c382d;--acc:#6bbf80;--ball:#ef6b60;--onacc:#0f1a11;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#121813;--card:#1a221b;--ink:#e6ece3;--mut:#9aa89c;--line:#2c382d;--acc:#6bbf80;--ball:#ef6b60;--onacc:#0f1a11;color-scheme:dark}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+header,main{max-width:760px;margin:0 auto;padding:0 14px}
+h1{font:700 32px/1.1 Georgia,"Times New Roman",serif;margin:18px 0 4px}
+h2{font:700 19px/1.2 Georgia,"Times New Roman",serif;margin:20px 0 8px}
+h3{font:700 17px/1.2 Georgia,"Times New Roman",serif;margin:0 0 10px}
+.mut{color:var(--mut);font-size:14px}
+nav{display:flex;gap:6px;margin:12px 0}nav button{flex:1}
+button,select,input,textarea{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px 12px}
+button{cursor:pointer;min-height:44px}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.on,.pri{background:var(--acc);color:var(--onacc);border-color:var(--acc)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin:0 0 12px}
+.row{display:flex;gap:8px;margin:0 0 8px}.row>*{flex:1;min-width:0}
+.g{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:0 0 8px}
+.fl{display:block;font-size:13px;color:var(--mut)}
+.fl input,.fl select{width:100%;margin-top:2px;color:var(--ink)}
+.ln{display:flex;justify-content:space-between;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
+.ln button{min-height:36px;padding:4px 10px;flex:none}
+.sc{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:tabular-nums}
+th,td{padding:7px 8px;text-align:right;white-space:nowrap;border-bottom:1px solid var(--line)}
+th:first-child,td:first-child{text-align:left}
+textarea{width:100%;min-height:110px;font-family:ui-monospace,Menlo,monospace;font-size:12px}
+.danger{border-color:var(--ball);color:var(--ball)}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 12px}.chip{padding:6px 14px;min-height:40px;border-radius:20px}
+</style></head><body>
+<header><h1>Nets</h1><div class="mut">Practice tracker. Data stays in this browser, so back it up from the Data tab.</div></header>
+<main><nav id="tabs"></nav><div id="app"></div></main>
+<script>
+(function(){
+const KEY='nets2';
+let S={players:[],sessions:[],cur:null};
+try{const t=localStorage.getItem(KEY);if(t){const o=JSON.parse(t);if(o&&Array.isArray(o.players)&&Array.isArray(o.sessions))S=Object.assign(S,o)}}catch(e){}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+const $=i=>document.getElementById(i);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const today=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
+const uid=()=>Date.now()*1000+Math.floor(Math.random()*1000);
+const R0=()=>({st:'pick',ba:[],bo:[],t:false,db:{},dw:{}});
+let view='log',pl='',nd=today(),note='',armed='',R=R0();
+const TY=['Bowled','Caught','LBW','Run out','Stumped','Hit wicket'];
+const cur=()=>S.sessions.find(s=>s.id===S.cur);
+const opts=(l,v,blank)=>(blank?`<option value="">${blank}</option>`:'')+l.map(x=>`<option${x===v?' selected':''}>${esc(x)}</option>`).join('');
+const f=(v,k)=>v==null||!isFinite(v)?'–':v.toFixed(k);
+const ovs=l=>Math.floor(l/6)+'.'+l%6;
+const inp=(at,k,l,v,ty)=>`<label class="fl">${l}<input ${ty||'type="number" inputmode="numeric" min="0"'} data-${at}="${k}" value="${esc(v)}"></label>`;
+const how=o=>{const fl=esc(o.f||'?'),b=esc(o.b||'?');return o.t==='Bowled'?'b '+b:o.t==='Caught'?'c '+fl+' b '+b:o.t==='LBW'?'lbw b '+b:o.t==='Stumped'?'st '+fl+' b '+b:o.t==='Run out'?'run out'+(o.f?' ('+esc(o.f)+')':''):'hit wicket b '+b};
+
+function calc(L){
+ const bt={},bw={},xt={wd:0,nb:0,bye:0,lb:0,pen:0};
+ L.forEach(s=>{
+  (s.bat||[]).forEach(l=>{const B=bt[l.p]||(bt[l.p]={n:l.p,pr:new Set(),inn:0,r:0,bf:0,f4:0,f6:0,dot:0,out:0,ty:{},runs:[]});B.pr.add(s.id);B.inn++;B.r+=l.r;B.bf+=l.bf;B.f4+=l.f4;B.f6+=l.f6;B.dot+=l.d;B.out+=l.outs.length;B.runs.push(l.r);l.outs.forEach(o=>B.ty[o.t]=(B.ty[o.t]||0)+1)});
+  (s.bowl||[]).forEach(l=>{const W=bw[l.p]||(bw[l.p]={n:l.p,pr:new Set(),l:0,r:0,w:0,m:0,wd:0,nb:0,dot:0,sp:[]});W.pr.add(s.id);W.l+=l.b;W.r+=l.r;W.w+=l.w;W.m+=l.m;W.wd+=l.wd;W.nb+=l.nb;W.dot+=l.d;W.sp.push({w:l.w,r:l.r});xt.wd+=l.wd;xt.nb+=l.nb});
+  const e=s.ext||{};xt.bye+=e.bye||0;xt.lb+=e.lb||0;xt.pen+=e.pen||0;
+ });
+ return{bt,bw,xt};
+}
+const sr=B=>B&&B.bf?B.r*100/B.bf:null;
+const ec=W=>W&&W.l?W.r*6/W.l:null;
+const bb=W=>{let b=null;W.sp.forEach(p=>{if(!b||p.w>b.w||(p.w===b.w&&p.r<b.r))b=p});return b?b.w+'/'+b.r:'–'};
+const tbl=(h,rows)=>`<div class="sc"><table><thead><tr>${h.map(x=>`<th>${x}</th>`).join('')}</tr></thead><tbody>${rows.map(r=>`<tr>${r.map(x=>`<td>${x}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+const spark=(v,c)=>{v=v.filter(x=>x!=null&&isFinite(x));if(v.length<2)return '<div class="mut">Needs two or more practices.</div>';const mx=Math.max(...v),mn=Math.min(...v),sp=mx-mn||1;const pts=v.map((y,i)=>(i*196/(v.length-1)+2).toFixed(1)+','+(46-(y-mn)/sp*42).toFixed(1)).join(' ');return `<svg viewBox="0 0 200 50" width="100%" height="64" role="img" aria-label="Trend over practices"><polyline points="${pts}" fill="none" stroke="${c}" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/></svg>`};
+
+function saveInn(){
+ const s=cur(),n=(o,k)=>Math.max(0,parseInt(o[k],10)||0),bl=[],wl=[];
+ for(const p of R.ba){
+  const o=R.db[p],l={id:uid(),p,r:n(o,'r'),bf:n(o,'bf'),f4:n(o,'f4'),f6:n(o,'f6'),d:n(o,'d'),outs:o.bo.map(x=>({t:x.t,b:x.b,f:x.f}))};
+  if(!(o.r||o.bf||o.f4||o.f6||o.d||l.outs.length))continue;
+  if(l.r<l.f4*4+l.f6*6){note=p+': runs must be at least 4 × fours plus 6 × sixes.';return render()}
+  if(l.d+l.f4+l.f6>l.bf){note=p+': dots, fours and sixes add up to more than the balls faced.';return render()}
+  bl.push(l);
+ }
+ for(const p of R.bo){
+  const o=R.dw[p];
+  if(!(o.o||o.r||o.w||o.m||o.wd||o.nb||o.d))continue;
+  const m=/^(\d+)(?:\.([0-5]))?$/.exec(String(o.o||'').trim());
+  if(!m){note=p+': enter overs like 4 or 3.2 (up to .5 balls).';return render()}
+  const l={id:uid(),p,b:+m[1]*6+(+m[2]||0),r:n(o,'r'),w:n(o,'w'),m:n(o,'m'),wd:n(o,'wd'),nb:n(o,'nb'),d:n(o,'d')};
+  if(l.d>l.b){note=p+': dots are more than the legal balls bowled.';return render()}
+  if(l.m*6>l.b){note=p+': maidens need 6 legal balls each.';return render()}
+  if(l.r<l.wd+l.nb){note=p+': runs conceded should include wides and no-balls.';return render()}
+  wl.push(l);
+ }
+ if(!bl.length&&!wl.length){note='Enter at least one stat before saving.';return render()}
+ s.bat=(s.bat||[]).concat(bl);s.bowl=(s.bowl||[]).concat(wl);save();
+ note='Saved '+bl.length+' batting and '+wl.length+' bowling lines.';R=R0();render();
+}
+const chips=(arr,pre)=>`<div class="chips">${S.players.map((p,i)=>`<button class="chip${arr.includes(p)?' on':''}" aria-pressed="${arr.includes(p)}" data-a="tog" data-v="${pre}:${i}">${esc(p)}</button>`).join('')}</div>`;
+function pickV(){
+ return `<div class="card"><h3>New innings</h3><div class="mut">Who batted?</div>${chips(R.ba,'a')}<div class="mut">Who bowled?</div>${chips(R.bo,'o')}<button class="pri" style="width:100%" data-a="go">Enter stats</button><div class="mut" style="margin-top:6px">Pick the batter and everyone else is filled in as bowlers. Change that if needed. A player can bat in one innings and bowl in another.</div></div>`;
+}
+function enterV(){
+ let h='';
+ R.ba.forEach((p,i)=>{const o=R.db[p];
+  h+=`<div class="card"><h3>Batting: ${esc(p)}</h3><div class="g">${inp('b',i+':r','Runs',o.r)}${inp('b',i+':bf','Balls faced',o.bf)}${inp('b',i+':d','Dot balls',o.d)}${inp('b',i+':f4','Fours',o.f4)}${inp('b',i+':f6','Sixes',o.f6)}</div>`;
+  h+=o.bo.map((x,j)=>`<div class="g"><label class="fl">How out<select data-o="${i}:${j}:t">${opts(TY,x.t)}</select></label><label class="fl">Bowler<select data-o="${i}:${j}:b">${opts(R.bo,x.b,'—')}</select></label><label class="fl">Fielder<select data-o="${i}:${j}:f">${opts(S.players.filter(q=>q!==p),x.f,'—')}</select></label></div>`).join('');
+  h+=`<div class="row"><button data-a="ado" data-v="${i}">Add dismissal</button>${o.bo.length?`<button data-a="rdo" data-v="${i}">Remove last</button>`:''}</div><div class="mut">No dismissals means not out.</div></div>`;
+ });
+ R.bo.forEach((p,i)=>{const o=R.dw[p];
+  h+=`<div class="card"><h3>Bowling: ${esc(p)}</h3><div class="g">${inp('w',i+':o','Overs (e.g. 3.2)',o.o,'type="text" inputmode="decimal"')}${inp('w',i+':r','Runs conceded',o.r)}${inp('w',i+':w','Wickets',o.w)}${inp('w',i+':m','Maidens',o.m)}${inp('w',i+':wd','Wides',o.wd)}${inp('w',i+':nb','No-balls',o.nb)}${inp('w',i+':d','Dot balls',o.d)}</div></div>`;
+ });
+ return h+`<div class="mut" style="margin-bottom:8px">Runs conceded include wides and no-balls, not byes or leg-byes. Wickets exclude run-outs. Cards left blank are skipped.</div><div class="row"><button data-a="back">Back</button><button class="pri" data-a="sinn">Save innings</button></div>`;
+}
+const addP=()=>{const v=$('np').value.trim();if(v){if(S.players.some(p=>p.toLowerCase()===v.toLowerCase()))note=v+' is already on the list.';else{S.players.push(v);save()}}render()};
+
+function logV(NH){
+ const s=cur();
+ const ss=S.sessions.slice().sort((a,b)=>a.date<b.date?1:a.date>b.date?-1:b.id-a.id);
+ let h=`<div class="card"><div class="row"><select data-k="ss" aria-label="Practice">${ss.length?ss.map(x=>`<option value="${x.id}"${x.id===S.cur?' selected':''}>${x.date}</option>`).join(''):'<option value="">No practices yet</option>'}</select></div><div class="row"><input type="date" data-k="nd" value="${nd}" aria-label="Practice date"><button data-a="new">New practice</button></div></div>`;
+ h+=`<div class="card"><div class="row"><input id="np" placeholder="Add a player" maxlength="24" aria-label="Player name"><button data-a="addp">Add player</button></div><div class="mut">${S.players.length?S.players.map(esc).join(', '):'Add everyone who plays first.'}</div></div>`+NH;
+ if(!s||!S.players.length)return h+'<div class="mut">Create a practice and add players to start entering stats.</div>';
+ h+=R.st==='pick'?pickV():enterV();
+ const e=s.ext||{};
+ h+=`<div class="card"><h3>Extras for this practice</h3><div class="g">${[['bye','Byes'],['lb','Leg-byes'],['pen','Penalty runs']].map(x=>`<label class="fl">${x[1]}<input type="number" inputmode="numeric" min="0" data-x="${x[0]}" value="${e[x[0]]||''}"></label>`).join('')}</div><div class="mut">Wides and no-balls come from the bowling lines.</div></div>`;
+ const A=(s.bat||[]).map(l=>`<div class="ln"><div><b>${esc(l.p)}</b> ${l.r} off ${l.bf}, ${l.f4} fours, ${l.f6} sixes, ${l.d} dots<div class="mut">${l.outs.length?l.outs.map(how).join('; '):'not out'}</div></div><button class="${armed==='b'+l.id?'danger':''}" data-a="dl" data-v="b${l.id}">${armed==='b'+l.id?'Sure?':'Delete'}</button></div>`).join('');
+ const B=(s.bowl||[]).map(l=>`<div class="ln"><div><b>${esc(l.p)}</b> ${ovs(l.b)}-${l.m}-${l.r}-${l.w}<div class="mut">${l.wd} wides, ${l.nb} no-balls, ${l.d} dots</div></div><button class="${armed==='w'+l.id?'danger':''}" data-a="dl" data-v="w${l.id}">${armed==='w'+l.id?'Sure?':'Delete'}</button></div>`).join('');
+ h+=`<div class="card"><h3>Entered for ${s.date}</h3>${A||B?A+B:'<div class="mut">Nothing yet.</div>'}<div class="mut" style="margin-top:6px">Bowling is shown as overs-maidens-runs-wickets.</div></div>`;
+ return h;
+}
+
+function statsV(){
+ const c=calc(S.sessions),B=Object.values(c.bt).sort((a,b)=>b.r-a.r),W=Object.values(c.bw).sort((a,b)=>b.w-a.w||a.r-b.r);
+ if(!B.length&&!W.length)return '<div class="card mut">Nothing entered yet. Save a batting or bowling line and the stats appear here.</div>';
+ const hs=x=>Math.max(0,...x.runs),m=(x,a,z)=>x.runs.filter(v=>v>=a&&v<z).length;
+ let h='<h2>Batting</h2>'+tbl(['Player','Pr','Inn','R','BF','4s','6s','Dots','Out','SR','Avg','HS','25s','50s','100s'],B.map(x=>[esc(x.n),x.pr.size,x.inn,x.r,x.bf,x.f4,x.f6,x.dot,x.out,f(sr(x),1),x.out?f(x.r/x.out,2):'–',hs(x),m(x,25,50),m(x,50,100),m(x,100,1e9)]));
+ h+='<div class="mut">Pr = practices, Inn = batting lines. HS and milestones are per batting line.</div>';
+ h+='<h2>How out</h2>'+tbl(['Player',...TY],B.map(x=>[esc(x.n),...TY.map(t=>x.ty[t]||0)]));
+ h+='<h2>Bowling</h2>'+tbl(['Player','Pr','O','M','R','W','Wd','Nb','Dots','Econ','Avg','SR','BB'],W.map(x=>[esc(x.n),x.pr.size,ovs(x.l),x.m,x.r,x.w,x.wd,x.nb,x.dot,f(ec(x),2),x.w?f(x.r/x.w,2):'–',x.w?f(x.l/x.w,1):'–',bb(x)]));
+ const t=c.xt;h+='<h2>Extras</h2>'+tbl(['Wd','Nb','Bye','Lb','Pen','Total'],[[t.wd,t.nb,t.bye,t.lb,t.pen,t.wd+t.nb+t.bye+t.lb+t.pen]]);
+ return h;
+}
+
+function progV(){
+ if(!S.players.length)return '<div class="card mut">Add players on the Log tab first.</div>';
+ if(!pl||!S.players.includes(pl))pl=S.players[0];
+ const L=S.sessions.filter(s=>(s.bat&&s.bat.length)||(s.bowl&&s.bowl.length)).sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:a.id-b.id);
+ const rows=L.map(s=>{const c=calc([s]);return{s,b:c.bt[pl],w:c.bw[pl]}});
+ let h=`<div class="card"><select data-k="pl" aria-label="Player" style="width:100%">${opts(S.players,pl)}</select></div>`;
+ if(!rows.length)return h+'<div class="card mut">Nothing entered yet.</div>';
+ h+=`<div class="card"><b>Strike rate by practice</b>${spark(rows.map(r=>sr(r.b)),'var(--acc)')}<b>Economy by practice</b> <span class="mut">(lower is better)</span>${spark(rows.map(r=>ec(r.w)),'var(--ball)')}</div>`;
+ h+='<h2>Batting</h2>'+tbl(['Date','R','BF','SR','Out'],rows.filter(r=>r.b).map(r=>[r.s.date,r.b.r,r.b.bf,f(sr(r.b),1),r.b.out]));
+ h+='<h2>Bowling</h2>'+tbl(['Date','O','M','R','W','Econ'],rows.filter(r=>r.w).map(r=>[r.s.date,ovs(r.w.l),r.w.m,r.w.r,r.w.w,f(ec(r.w),2)]));
+ return h;
+}
+
+function dataV(){
+ const ar=k=>armed===k;
+ let h='<h2>Practices</h2>'+(S.sessions.length?S.sessions.slice().reverse().map(s=>`<div class="card"><div class="ln" style="border:0;padding:0"><div><b>${s.date}</b> <span class="mut">${(s.bat||[]).length} batting, ${(s.bowl||[]).length} bowling</span></div><button class="${ar('d'+s.id)?'danger':''}" data-a="del" data-v="${s.id}">${ar('d'+s.id)?'Tap again':'Delete'}</button></div></div>`).join(''):'<div class="mut">None yet.</div>');
+ h+=`<h2>Backup</h2><div class="card"><div class="mut">Copy this text somewhere safe, like a notes app or an email to yourself.</div><textarea id="jt" readonly>${esc(JSON.stringify({players:S.players,sessions:S.sessions}))}</textarea></div>`;
+ h+='<div class="card"><div class="mut">Paste a backup below to replace everything in this browser.</div><textarea id="ji" placeholder="Paste backup here"></textarea><div style="margin-top:8px"><button data-a="imp">Replace data with pasted backup</button></div></div>';
+ h+=`<div class="card"><button class="${ar('reset')?'danger':''}" data-a="reset">${ar('reset')?'Tap again to erase everything':'Erase all data'}</button></div>`;
+ return h;
+}
+
+function render(){
+ $('tabs').innerHTML=[['log','Log'],['stats','Stats'],['prog','Progress'],['data','Data']].map(t=>`<button class="${view===t[0]?'on':''}" data-a="tab" data-v="${t[0]}">${t[1]}</button>`).join('');
+ const n=note;note='';const NH=n?`<div class="card" role="status" id="msg">${esc(n)}</div>`:'';
+ $('app').innerHTML=view==='log'?logV(NH):NH+({stats:statsV,prog:progV,data:dataV}[view])();
+ if(n&&$('msg'))$('msg').scrollIntoView({block:'nearest'});
+}
+
+document.addEventListener('click',e=>{
+ if(e.target.id==='jt'){e.target.select();return}
+ const t=e.target.closest('[data-a]');if(!t)return;const a=t.dataset.a,v=t.dataset.v;
+ if(a!=='del'&&a!=='reset'&&a!=='dl')armed='';
+ if(a==='tab'){view=v;render()}
+ else if(a==='new'){const s={id:Date.now(),date:nd||today(),bat:[],bowl:[],ext:{}};S.sessions.push(s);S.cur=s.id;save();render()}
+ else if(a==='addp')addP();
+ else if(a==='tog'){const k=v[0]==='a'?'ba':'bo',p=S.players[+v.slice(2)],i=R[k].indexOf(p);if(i<0)R[k].push(p);else R[k].splice(i,1);if(k==='ba'&&!R.t)R.bo=S.players.filter(q=>!R.ba.includes(q));if(k==='bo')R.t=true;render()}
+ else if(a==='go'){if(!R.ba.length&&!R.bo.length){note='Pick who batted and who bowled first.';return render()}R.ba.forEach(p=>{if(!R.db[p])R.db[p]={r:'',bf:'',d:'',f4:'',f6:'',bo:[]}});R.bo.forEach(p=>{if(!R.dw[p])R.dw[p]={o:'',r:'',w:'',m:'',wd:'',nb:'',d:''}});R.st='enter';render()}
+ else if(a==='back'){R.st='pick';render()}
+ else if(a==='ado'){R.db[R.ba[+v]].bo.push({t:'Bowled',b:'',f:''});render()}
+ else if(a==='rdo'){R.db[R.ba[+v]].bo.pop();render()}
+ else if(a==='sinn')saveInn();
+ else if(a==='dl'){const s=cur();if(armed===v){const k=v[0]==='b'?'bat':'bowl';s[k]=(s[k]||[]).filter(l=>'x'+l.id!=='x'+v.slice(1));armed='';save()}else armed=v;render()}
+ else if(a==='del'){if(armed==='d'+v){S.sessions=S.sessions.filter(s=>String(s.id)!==v);if(String(S.cur)===v)S.cur=S.sessions.length?S.sessions[S.sessions.length-1].id:null;armed='';save()}else armed='d'+v;render()}
+ else if(a==='reset'){if(armed==='reset'){S={players:[],sessions:[],cur:null};R=R0();armed='';save();note='All data erased.'}else armed='reset';render()}
+ else if(a==='imp'){try{const o=JSON.parse($('ji').value);if(!Array.isArray(o.players)||!Array.isArray(o.sessions))throw 0;S.players=o.players;S.sessions=o.sessions;S.cur=o.sessions.length?o.sessions[o.sessions.length-1].id:null;save();note='Imported '+o.sessions.length+' practices.'}catch(x){note='That text is not a valid backup.'}render()}
+});
+const upd=e=>{const t=e.target,d=t.dataset;
+ if(d.b){const q=d.b.split(':');R.db[R.ba[+q[0]]][q[1]]=t.value}
+ else if(d.w){const q=d.w.split(':');R.dw[R.bo[+q[0]]][q[1]]=t.value}
+ else if(d.o){const q=d.o.split(':');R.db[R.ba[+q[0]]].bo[+q[1]][q[2]]=t.value}
+ else if(d.x){const s=cur();if(s){s.ext=s.ext||{};s.ext[d.x]=Math.max(0,parseInt(t.value,10)||0);save()}}};
+document.addEventListener('input',upd);
+document.addEventListener('change',e=>{
+ upd(e);const k=e.target.dataset.k;if(!k)return;const v=e.target.value;
+ if(k==='ss')S.cur=+v;else if(k==='nd')nd=v;else if(k==='pl')pl=v;
+ save();render();
+});
+document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='np')addP()});
+render();
+})();
+</script></body></html>
