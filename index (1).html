@@ -1,0 +1,346 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Nets: cricket practice tracker</title>
+<meta name="claude:search" content="A personal cricket practice tracker. After a net session, type in one summary line per batter (runs, balls, fours, sixes, dots, how out) and per bowler (overs, runs, wickets, maidens, extras) and it works out strike rate, average, economy, best bowling and progress across practices. For friends practising, not for recording matches.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#f2f4ee;--card:#fff;--ink:#1c271e;--mut:#5d6b5f;--line:#d5dccf;--acc:#2e6b3f;--ball:#b3261e;--onacc:#fff;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#121813;--card:#1a221b;--ink:#e6ece3;--mut:#9aa89c;--line:#2c382d;--acc:#6bbf80;--ball:#ef6b60;--onacc:#0f1a11;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#121813;--card:#1a221b;--ink:#e6ece3;--mut:#9aa89c;--line:#2c382d;--acc:#6bbf80;--ball:#ef6b60;--onacc:#0f1a11;color-scheme:dark}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+header,main{max-width:760px;margin:0 auto;padding:0 14px}
+h1{font:700 32px/1.1 Georgia,"Times New Roman",serif;margin:18px 0 4px}
+h2{font:700 19px/1.2 Georgia,"Times New Roman",serif;margin:20px 0 8px}
+h3{font:700 17px/1.2 Georgia,"Times New Roman",serif;margin:0 0 10px}
+.mut{color:var(--mut);font-size:14px}
+nav{display:flex;gap:6px;margin:12px 0;overflow-x:auto}nav button{flex:none;white-space:nowrap}
+button,select,input,textarea{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px 12px}
+button{cursor:pointer;min-height:44px}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.on,.pri{background:var(--acc);color:var(--onacc);border-color:var(--acc)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin:0 0 12px}
+.row{display:flex;gap:8px;margin:0 0 8px}.row>*{flex:1;min-width:0}
+.g{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:0 0 8px}
+.fl{display:block;font-size:13px;color:var(--mut)}
+.fl input,.fl select{width:100%;margin-top:2px;color:var(--ink)}
+.ln{display:flex;justify-content:space-between;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
+.ln button{min-height:36px;padding:4px 10px;flex:none}
+.sc{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:tabular-nums}
+th,td{padding:7px 8px;text-align:right;white-space:nowrap;border-bottom:1px solid var(--line)}
+th:first-child,td:first-child{text-align:left}
+textarea{width:100%;min-height:110px;font-family:ui-monospace,Menlo,monospace;font-size:12px}
+.danger{border-color:var(--ball);color:var(--ball)}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 12px}.chip{padding:6px 14px;min-height:40px;border-radius:20px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:8px}.t{border:1px solid var(--line);border-radius:10px;padding:8px;text-align:center}.t b{display:block;font-size:19px;font-variant-numeric:tabular-nums}.t span{font-size:12px;color:var(--mut)}
+a{color:var(--acc)}summary{cursor:pointer;padding:4px 0}.g2{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:0 0 8px}#fsvg{touch-action:none;width:100%;max-width:520px;display:block;margin:0 auto}[data-fi]{cursor:grab}
+</style></head><body>
+<header><h1>Nets</h1><div class="mut">Practice tracker. Data stays in this browser, so back it up from the Data tab.</div></header>
+<main><nav id="tabs"></nav><div id="app"></div></main>
+<script>
+(function(){
+const KEY='nets2';
+let S={players:[],sessions:[],cur:null};
+try{const t=localStorage.getItem(KEY);if(t){const o=JSON.parse(t);if(o&&Array.isArray(o.players)&&Array.isArray(o.sessions))S=Object.assign(S,o)}}catch(e){}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+const $=i=>document.getElementById(i);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const today=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
+const uid=()=>Date.now()*1000+Math.floor(Math.random()*1000);
+const R0=()=>({st:'pick',ba:[],bo:[],t:false,db:{},dw:{}});
+let view='log',pl='',nd=today(),note='',armed='',R=R0();
+const TY=['Bowled','Caught','LBW','Run out','Stumped','Hit wicket'];
+const cur=()=>S.sessions.find(s=>s.id===S.cur);
+const opts=(l,v,blank)=>(blank?`<option value="">${blank}</option>`:'')+l.map(x=>`<option${x===v?' selected':''}>${esc(x)}</option>`).join('');
+const f=(v,k)=>v==null||!isFinite(v)?'–':v.toFixed(k);
+const ovs=l=>Math.floor(l/6)+'.'+l%6;
+const inp=(at,k,l,v,ty)=>`<label class="fl">${l}<input ${ty||'type="number" inputmode="numeric" min="0"'} data-${at}="${k}" value="${esc(v)}"></label>`;
+const how=o=>{const fl=esc(o.f||'?'),b=esc(o.b||'?');return o.t==='Bowled'?'b '+b:o.t==='Caught'?'c '+fl+' b '+b:o.t==='LBW'?'lbw b '+b:o.t==='Stumped'?'st '+fl+' b '+b:o.t==='Run out'?'run out'+(o.f?' ('+esc(o.f)+')':''):'hit wicket b '+b};
+
+function calc(L){
+ const bt={},bw={},xt={wd:0,nb:0,bye:0,lb:0,pen:0};
+ L.forEach(s=>{
+  (s.bat||[]).forEach(l=>{const B=bt[l.p]||(bt[l.p]={n:l.p,pr:new Set(),inn:0,r:0,bf:0,f4:0,f6:0,dot:0,out:0,ty:{},runs:[]});B.pr.add(s.id);B.inn++;B.r+=l.r;B.bf+=l.bf;B.f4+=l.f4;B.f6+=l.f6;B.dot+=l.d;B.out+=l.outs.length;B.runs.push(l.r);l.outs.forEach(o=>B.ty[o.t]=(B.ty[o.t]||0)+1)});
+  (s.bowl||[]).forEach(l=>{const W=bw[l.p]||(bw[l.p]={n:l.p,pr:new Set(),l:0,r:0,w:0,m:0,wd:0,nb:0,dot:0,sp:[]});W.pr.add(s.id);W.l+=l.b;W.r+=l.r;W.w+=l.w;W.m+=l.m;W.wd+=l.wd;W.nb+=l.nb;W.dot+=l.d;W.sp.push({w:l.w,r:l.r});xt.wd+=l.wd;xt.nb+=l.nb});
+  const e=s.ext||{};xt.bye+=e.bye||0;xt.lb+=e.lb||0;xt.pen+=e.pen||0;
+ });
+ return{bt,bw,xt};
+}
+const sr=B=>B&&B.bf?B.r*100/B.bf:null;
+const ec=W=>W&&W.l?W.r*6/W.l:null;
+const bb=W=>{let b=null;W.sp.forEach(p=>{if(!b||p.w>b.w||(p.w===b.w&&p.r<b.r))b=p});return b?b.w+'/'+b.r:'–'};
+const tbl=(h,rows)=>`<div class="sc"><table><thead><tr>${h.map(x=>`<th>${x}</th>`).join('')}</tr></thead><tbody>${rows.map(r=>`<tr>${r.map(x=>`<td>${x}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+const spark=(v,c)=>{v=v.filter(x=>x!=null&&isFinite(x));if(v.length<2)return '<div class="mut">Needs two or more practices.</div>';const mx=Math.max(...v),mn=Math.min(...v),sp=mx-mn||1;const pts=v.map((y,i)=>(i*196/(v.length-1)+2).toFixed(1)+','+(46-(y-mn)/sp*42).toFixed(1)).join(' ');return `<svg viewBox="0 0 200 50" width="100%" height="64" role="img" aria-label="Trend over practices"><polyline points="${pts}" fill="none" stroke="${c}" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/></svg>`};
+
+function saveInn(){
+ const s=cur(),n=(o,k)=>Math.max(0,parseInt(o[k],10)||0),bl=[],wl=[];
+ for(const p of R.ba){
+  const o=R.db[p],l={id:uid(),p,r:n(o,'r'),bf:n(o,'bf'),f4:n(o,'f4'),f6:n(o,'f6'),d:n(o,'d'),outs:o.bo.map(x=>({t:x.t,b:x.b,f:x.f}))};
+  if(!(o.r||o.bf||o.f4||o.f6||o.d||l.outs.length))continue;
+  if(l.r<l.f4*4+l.f6*6){note=p+': runs must be at least 4 × fours plus 6 × sixes.';return render()}
+  if(l.d+l.f4+l.f6>l.bf){note=p+': dots, fours and sixes add up to more than the balls faced.';return render()}
+  bl.push(l);
+ }
+ for(const p of R.bo){
+  const o=R.dw[p];
+  if(!(o.o||o.r||o.w||o.m||o.wd||o.nb||o.d))continue;
+  const m=/^(\d+)(?:\.([0-5]))?$/.exec(String(o.o||'').trim());
+  if(!m){note=p+': enter overs like 4 or 3.2 (up to .5 balls).';return render()}
+  const l={id:uid(),p,b:+m[1]*6+(+m[2]||0),r:n(o,'r'),w:n(o,'w'),m:n(o,'m'),wd:n(o,'wd'),nb:n(o,'nb'),d:n(o,'d')};
+  if(l.d>l.b){note=p+': dots are more than the legal balls bowled.';return render()}
+  if(l.m*6>l.b){note=p+': maidens need 6 legal balls each.';return render()}
+  if(l.r<l.wd+l.nb){note=p+': runs conceded should include wides and no-balls.';return render()}
+  wl.push(l);
+ }
+ if(!bl.length&&!wl.length){note='Enter at least one stat before saving.';return render()}
+ s.bat=(s.bat||[]).concat(bl);s.bowl=(s.bowl||[]).concat(wl);save();
+ note='Saved '+bl.length+' batting and '+wl.length+' bowling lines.';R=R0();render();
+}
+const chips=(arr,pre)=>`<div class="chips">${S.players.map((p,i)=>`<button class="chip${arr.includes(p)?' on':''}" aria-pressed="${arr.includes(p)}" data-a="tog" data-v="${pre}:${i}">${esc(p)}</button>`).join('')}</div>`;
+function pickV(){
+ return `<div class="card"><h3>New innings</h3><div class="mut">Who batted?</div>${chips(R.ba,'a')}<div class="mut">Who bowled?</div>${chips(R.bo,'o')}<button class="pri" style="width:100%" data-a="go">Enter stats</button><div class="mut" style="margin-top:6px">Pick the batter and everyone else is filled in as bowlers. Change that if needed. A player can bat in one innings and bowl in another.</div></div>`;
+}
+function enterV(){
+ let h='';
+ R.ba.forEach((p,i)=>{const o=R.db[p];
+  h+=`<div class="card"><h3>Batting: ${esc(p)}</h3><div class="g">${inp('b',i+':r','Runs',o.r)}${inp('b',i+':bf','Balls faced',o.bf)}${inp('b',i+':d','Dot balls',o.d)}${inp('b',i+':f4','Fours',o.f4)}${inp('b',i+':f6','Sixes',o.f6)}</div>`;
+  h+=o.bo.map((x,j)=>`<div class="g"><label class="fl">How out<select data-o="${i}:${j}:t">${opts(TY,x.t)}</select></label><label class="fl">Bowler<select data-o="${i}:${j}:b">${opts(R.bo,x.b,'—')}</select></label><label class="fl">Fielder<select data-o="${i}:${j}:f">${opts(S.players.filter(q=>q!==p),x.f,'—')}</select></label></div>`).join('');
+  h+=`<div class="row"><button data-a="ado" data-v="${i}">Add dismissal</button>${o.bo.length?`<button data-a="rdo" data-v="${i}">Remove last</button>`:''}</div><div class="mut">No dismissals means not out.</div></div>`;
+ });
+ R.bo.forEach((p,i)=>{const o=R.dw[p];
+  h+=`<div class="card"><h3>Bowling: ${esc(p)}</h3><div class="g">${inp('w',i+':o','Overs (e.g. 3.2)',o.o,'type="text" inputmode="decimal"')}${inp('w',i+':r','Runs conceded',o.r)}${inp('w',i+':w','Wickets',o.w)}${inp('w',i+':m','Maidens',o.m)}${inp('w',i+':wd','Wides',o.wd)}${inp('w',i+':nb','No-balls',o.nb)}${inp('w',i+':d','Dot balls',o.d)}</div></div>`;
+ });
+ return h+`<div class="mut" style="margin-bottom:8px">Runs conceded include wides and no-balls, not byes or leg-byes. Wickets exclude run-outs. Cards left blank are skipped.</div><div class="row"><button data-a="back">Back</button><button class="pri" data-a="sinn">Save innings</button></div>`;
+}
+const addP=()=>{const v=$('np').value.trim();if(v){if(S.players.some(p=>p.toLowerCase()===v.toLowerCase()))note=v+' is already on the list.';else{S.players.push(v);save()}}render()};
+
+function logV(NH){
+ const s=cur();
+ const ss=S.sessions.slice().sort((a,b)=>a.date<b.date?1:a.date>b.date?-1:b.id-a.id);
+ let h=`<div class="card"><div class="row"><select data-k="ss" aria-label="Practice">${ss.length?ss.map(x=>`<option value="${x.id}"${x.id===S.cur?' selected':''}>${x.date}</option>`).join(''):'<option value="">No practices yet</option>'}</select></div><div class="row"><input type="date" data-k="nd" value="${nd}" aria-label="Practice date"><button data-a="new">New practice</button></div></div>`;
+ h+=`<div class="card"><div class="row"><input id="np" placeholder="Add a player" maxlength="24" aria-label="Player name"><button data-a="addp">Add player</button></div><div class="mut">${S.players.length?S.players.map(esc).join(', '):'Add everyone who plays first.'}</div></div>`+NH;
+ if(!s||!S.players.length)return h+'<div class="mut">Create a practice and add players to start entering stats.</div>';
+ h+=R.st==='pick'?pickV():enterV();
+ const e=s.ext||{};
+ h+=`<div class="card"><h3>Extras for this practice</h3><div class="g">${[['bye','Byes'],['lb','Leg-byes'],['pen','Penalty runs']].map(x=>`<label class="fl">${x[1]}<input type="number" inputmode="numeric" min="0" data-x="${x[0]}" value="${e[x[0]]||''}"></label>`).join('')}</div><div class="mut">Wides and no-balls come from the bowling lines.</div></div>`;
+ const A=(s.bat||[]).map(l=>`<div class="ln"><div><b>${esc(l.p)}</b> ${l.r} off ${l.bf}, ${l.f4} fours, ${l.f6} sixes, ${l.d} dots<div class="mut">${l.outs.length?l.outs.map(how).join('; '):'not out'}</div></div><button class="${armed==='b'+l.id?'danger':''}" data-a="dl" data-v="b${l.id}">${armed==='b'+l.id?'Sure?':'Delete'}</button></div>`).join('');
+ const B=(s.bowl||[]).map(l=>`<div class="ln"><div><b>${esc(l.p)}</b> ${ovs(l.b)}-${l.m}-${l.r}-${l.w}<div class="mut">${l.wd} wides, ${l.nb} no-balls, ${l.d} dots</div></div><button class="${armed==='w'+l.id?'danger':''}" data-a="dl" data-v="w${l.id}">${armed==='w'+l.id?'Sure?':'Delete'}</button></div>`).join('');
+ h+=`<div class="card"><h3>Entered for ${s.date}</h3>${A||B?A+B:'<div class="mut">Nothing yet.</div>'}<div class="mut" style="margin-top:6px">Bowling is shown as overs-maidens-runs-wickets.</div></div>`;
+ return h;
+}
+
+function statsV(){
+ const c=calc(S.sessions),B=Object.values(c.bt).sort((a,b)=>b.r-a.r),W=Object.values(c.bw).sort((a,b)=>b.w-a.w||a.r-b.r);
+ if(!B.length&&!W.length)return '<div class="card mut">Nothing entered yet. Save a batting or bowling line and the stats appear here.</div>';
+ const hs=x=>Math.max(0,...x.runs),m=(x,a,z)=>x.runs.filter(v=>v>=a&&v<z).length;
+ let h='<h2>Batting</h2>'+tbl(['Player','Pr','Inn','R','BF','4s','6s','Dots','Out','SR','Avg','HS','25s','50s','100s'],B.map(x=>[esc(x.n),x.pr.size,x.inn,x.r,x.bf,x.f4,x.f6,x.dot,x.out,f(sr(x),1),x.out?f(x.r/x.out,2):'–',hs(x),m(x,25,50),m(x,50,100),m(x,100,1e9)]));
+ h+='<div class="mut">Pr = practices, Inn = batting lines. HS and milestones are per batting line.</div>';
+ h+='<h2>How out</h2>'+tbl(['Player',...TY],B.map(x=>[esc(x.n),...TY.map(t=>x.ty[t]||0)]));
+ h+='<h2>Bowling</h2>'+tbl(['Player','Pr','O','M','R','W','Wd','Nb','Dots','Econ','Avg','SR','BB'],W.map(x=>[esc(x.n),x.pr.size,ovs(x.l),x.m,x.r,x.w,x.wd,x.nb,x.dot,f(ec(x),2),x.w?f(x.r/x.w,2):'–',x.w?f(x.l/x.w,1):'–',bb(x)]));
+ const t=c.xt;h+='<h2>Extras</h2>'+tbl(['Wd','Nb','Bye','Lb','Pen','Total'],[[t.wd,t.nb,t.bye,t.lb,t.pen,t.wd+t.nb+t.bye+t.lb+t.pen]]);
+ return h;
+}
+
+function progV(){
+ if(!S.players.length)return '<div class="card mut">Add players on the Log tab first.</div>';
+ if(!pl||!S.players.includes(pl))pl=S.players[0];
+ const L=S.sessions.filter(s=>(s.bat&&s.bat.length)||(s.bowl&&s.bowl.length)).sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:a.id-b.id);
+ const rows=L.map(s=>{const c=calc([s]);return{s,b:c.bt[pl],w:c.bw[pl]}});
+ let h=`<div class="card"><select data-k="pl" aria-label="Player" style="width:100%">${opts(S.players,pl)}</select></div>`;
+ if(!rows.length)return h+'<div class="card mut">Nothing entered yet.</div>';
+ h+=`<div class="card"><b>Strike rate by practice</b>${spark(rows.map(r=>sr(r.b)),'var(--acc)')}<b>Economy by practice</b> <span class="mut">(lower is better)</span>${spark(rows.map(r=>ec(r.w)),'var(--ball)')}</div>`;
+ h+='<h2>Batting</h2>'+tbl(['Date','R','BF','SR','Out'],rows.filter(r=>r.b).map(r=>[r.s.date,r.b.r,r.b.bf,f(sr(r.b),1),r.b.out]));
+ h+='<h2>Bowling</h2>'+tbl(['Date','O','M','R','W','Econ'],rows.filter(r=>r.w).map(r=>[r.s.date,ovs(r.w.l),r.w.m,r.w.r,r.w.w,f(ec(r.w),2)]));
+ return h;
+}
+
+function dataV(){
+ const ar=k=>armed===k;
+ let h='<h2>Practices</h2>'+(S.sessions.length?S.sessions.slice().reverse().map(s=>`<div class="card"><div class="ln" style="border:0;padding:0"><div><b>${s.date}</b> <span class="mut">${(s.bat||[]).length} batting, ${(s.bowl||[]).length} bowling</span></div><button class="${ar('d'+s.id)?'danger':''}" data-a="del" data-v="${s.id}">${ar('d'+s.id)?'Tap again':'Delete'}</button></div></div>`).join(''):'<div class="mut">None yet.</div>');
+ h+=`<h2>Backup</h2><div class="card"><div class="mut">Copy this text somewhere safe, like a notes app or an email to yourself.</div><textarea id="jt" readonly>${esc(JSON.stringify({players:S.players,sessions:S.sessions,wk:S.wk,sk:S.sk,fd:S.fd}))}</textarea></div>`;
+ h+='<div class="card"><div class="mut">Paste a backup below to replace everything in this browser.</div><textarea id="ji" placeholder="Paste backup here"></textarea><div style="margin-top:8px"><button data-a="imp">Replace data with pasted backup</button></div></div>';
+ h+=`<div class="card"><button class="${ar('reset')?'danger':''}" data-a="reset">${ar('reset')?'Tap again to erase everything':'Erase all data'}</button></div>`;
+ return h;
+}
+
+const wkd=()=>S.wk||(S.wk={ex:{},done:{},chk:{}});
+let WX={};
+const PLAN=[['Mon','Heavy Legs','Warm up 10 min: bike or jog, leg swings, bodyweight squats. Rest 2-3 min on big lifts, 90 sec on the rest.'],['Tue','Upper Body','Rest 90 sec to 2 min between sets.'],['Wed','Sprinting','Warm up 15 min: jog, high knees, butt kicks, A-skips, 3 build-up runs. Stop if speed drops. Cool down with 5 min walk + stretching.'],['Thu','Core + Stiffness','Stiffness = springy tendons (plyometrics) plus a rigid trunk.'],['Fri','Cricket Conditioning','Warm up 10 min. Finish with 5 min easy jog.'],['Sat','Rest','Full rest. Sleep and eat well.'],['Sun','Rest','Full rest. Sleep and eat well.']];
+const tile=(v,l)=>`<div class="t"><b>${v}</b><span>${l}</span></div>`;
+function playerV(p){
+ const c=calc(S.sessions),B=c.bt[p],W=c.bw[p];
+ if(!B&&!W)return `<div class="card"><h3>${esc(p)}</h3><div class="mut">No stats yet. Put this player in an innings on the Log tab and everything shows up here.</div></div>`;
+ let h=`<h2 style="margin-top:4px">${esc(p)}</h2>`;
+ if(B){const hs=Math.max(0,...B.runs),m=(a,z)=>B.runs.filter(v=>v>=a&&v<z).length,ty=TY.filter(x=>B.ty[x]).map(x=>x+' '+B.ty[x]).join(', ');
+  h+=`<div class="card"><h3>Batting</h3><div class="tiles">${tile(B.inn,'Innings')}${tile(B.r,'Runs')}${tile(B.bf,'Balls')}${tile(f(sr(B),1),'Strike rate')}${tile(B.out?f(B.r/B.out,2):'–','Average')}${tile(hs,'High score')}${tile(B.f4,'Fours')}${tile(B.f6,'Sixes')}${tile(B.dot,'Dots')}${tile(B.out,'Times out')}${tile(m(25,50)+' / '+m(50,100)+' / '+m(100,1e9),'25s / 50s / 100s')}</div><div class="mut" style="margin-top:8px">How out: ${ty||'no dismissals yet'}</div></div>`;}
+ if(W)h+=`<div class="card"><h3>Bowling</h3><div class="tiles">${tile(ovs(W.l),'Overs')}${tile(W.m,'Maidens')}${tile(W.r,'Runs')}${tile(W.w,'Wickets')}${tile(f(ec(W),2),'Economy')}${tile(W.w?f(W.r/W.w,2):'–','Average')}${tile(W.w?f(W.l/W.w,1):'–','Strike rate')}${tile(bb(W),'Best')}${tile(W.wd,'Wides')}${tile(W.nb,'No-balls')}${tile(W.dot,'Dots')}</div></div>`;
+ const L=S.sessions.filter(s=>(s.bat||[]).some(l=>l.p===p)||(s.bowl||[]).some(l=>l.p===p)).sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:a.id-b.id);
+ const rows=L.map(s=>{const k=calc([s]);return{s,b:k.bt[p],w:k.bw[p]}});
+ h+=`<div class="card"><b>Strike rate by practice</b>${spark(rows.map(r=>sr(r.b)),'var(--acc)')}<b>Economy by practice</b> <span class="mut">(lower is better)</span>${spark(rows.map(r=>ec(r.w)),'var(--ball)')}</div>`;
+ h+='<h2>Practice by practice</h2>'+tbl(['Date','Bat','SR','Bowl','Econ'],rows.map(r=>[r.s.date,r.b?r.b.r+' ('+r.b.bf+')':'–',f(sr(r.b),1),r.w?ovs(r.w.l)+'-'+r.w.m+'-'+r.w.r+'-'+r.w.w:'–',f(ec(r.w),2)]));
+ h+='<div class="mut">Bat shows runs (balls). Bowl shows overs-maidens-runs-wickets.</div>';
+ return h;
+}
+function workV(){
+ const wk=wkd(),now=new Date(),dow=(now.getDay()+6)%7;
+ const dk=i=>{const d=new Date(now.getFullYear(),now.getMonth(),now.getDate()-dow+i);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
+ const train=[0,1,2,3,4,5,6].filter(i=>PLAN[i][1]!=='Rest'),done=train.filter(i=>wk.done[dk(i)]).length;
+ let h=`<div class="card"><h3>This week: ${done} of ${train.length} training days done</h3><div class="mut">Add weight gradually, roughly 2.5-5% a week on main lifts.</div></div>`;
+ PLAN.forEach((p,i)=>{
+  const key=dk(i),rest=p[1]==='Rest',ex=wk.ex[p[0]]||[],w=WX[p[0]]||{};
+  h+=`<div class="card"${i===dow?' style="border:2px solid var(--acc)"':''}><div class="ln" style="border:0;padding:0"><div><b>${p[0]}${i===dow?' (today)':''}</b>: ${p[1]}</div>${rest?'':`<button class="chip${wk.done[key]?' on':''}" aria-pressed="${!!wk.done[key]}" data-a="wdone" data-v="${key}">${wk.done[key]?'Done':'Mark done'}</button>`}</div><div class="mut">${esc(p[2])}</div>`;
+  if(!rest){
+   h+=ex.map(e=>`<div class="ln"><label><input type="checkbox" data-a="wchk" data-v="${key}:${e.id}"${wk.chk[key+':'+e.id]?' checked':''}> <b>${esc(e.n)}</b> <span class="mut">${esc(e.d)}</span></label><button data-a="wdel" data-v="${p[0]}:${e.id}">Remove</button></div>`).join('');
+   h+=`<div class="row" style="margin-top:8px"><input placeholder="Exercise" data-wx="${p[0]}:n" value="${esc(w.n||'')}" aria-label="Exercise"><input placeholder="Sets x reps, weight" data-wx="${p[0]}:d" value="${esc(w.d||'')}" aria-label="Sets, reps and weight"><button data-a="wadd" data-v="${p[0]}">Add</button></div>`;
+  }
+  h+='</div>';
+ });
+ return h;
+}
+const skd=()=>S.sk||(S.sk={st:{},vid:{}});
+let SF='All',SO={},SV={};
+const ST=['To learn','Working on','Got it'];
+const SK=[
+['Bowling','Grip and seam position','Seam upright, first two fingers on top behind the seam, thumb underneath.','fast bowling grip seam position'],
+['Bowling','Run-up rhythm','Smooth and accelerating, with the same stride pattern every ball. Gather without braking.','fast bowling run up rhythm'],
+['Bowling','Back foot contact and load','Land side-on or semi-open, tall and balanced, eyes on the target, front arm up.','fast bowling back foot contact'],
+['Bowling','Hip-shoulder separation','The hips turn to face the batter first while the shoulders stay side-on a beat longer, then whip round.','hip shoulder separation fast bowling'],
+['Bowling','Front-leg bracing','Land on a firm, near-straight front leg so the body rotates over it, like a pole vault.','front leg brace fast bowling'],
+['Bowling','Front arm and head','Pull the front arm down into the hip and keep the head still with the eyes level.','bowling front arm head position'],
+['Bowling','Release and follow-through','Wrist behind the ball, arm high, finish across the body and keep running out of the way.','bowling release follow through'],
+['Bowling','Line and length','Pick a spot and hit it again and again. Fullish on or just outside off stump is a good default.','line and length bowling'],
+['Bowling','Yorker','Release a touch later and aim at the base of the stumps. Practise at a single stump target.','how to bowl a yorker'],
+['Bowling','Bouncer','Release slightly earlier and hit the pitch short, aiming at the upper chest. Use it sparingly.','how to bowl a bouncer'],
+['Bowling','Slower ball','Keep the same action and arm speed, and change the grip to take pace off.','slower ball variations'],
+['Bowling','Swing: outswing and inswing','Angle the seam, keep the shiny side on the swinging side, wrist behind the seam, bowl fullish.','swing bowling outswing inswing'],
+['Bowling','Off-spin','Spin the ball with the fingers from off to leg and drive over the ball to get dip.','off spin bowling'],
+['Bowling','Leg-spin and googly','Spin with the wrist from leg to off. The googly comes out of the back of the hand the other way.','leg spin googly'],
+['Bowling','Bowling to a plan','Choose two or three deliveries and a field for each batter, then repeat them under pressure.','bowling plans to batters'],
+['Batting','Stance and grip','Weight even, knees soft, head level, hands close together, the V of each hand in line with the bat.','batting stance and grip'],
+['Batting','Backlift and trigger','Lift the bat straight back towards middle stump with a small, calm trigger step.','batting backlift trigger movement'],
+['Batting','Watching the ball','Keep the head still and eyes level. Pick the ball up out of the hand and follow it off the pitch.','batting watch the ball head still'],
+['Batting','Forward defence','Front foot to the pitch of the ball, head over it, bat close to the pad, soft hands.','forward defence batting'],
+['Batting','Back-foot defence','Go back and across and play the ball under the eyes with the bat close to the body.','back foot defence batting'],
+['Batting','Cover drive','Step to the pitch, head over the front knee, full swing, high elbow finish.','cover drive batting'],
+['Batting','Straight drive','Same balance as the cover drive, but the bat swings straight down the pitch.','straight drive batting'],
+['Batting','On drive and flick','Open the chest a little and roll the wrists through mid-on or midwicket on balls at the pads.','on drive flick shot batting'],
+['Batting','Pull and hook','Get inside the line, rock back and roll the wrists over the ball to keep it down.','pull shot hook shot batting'],
+['Batting','Cut shot','Wait for width, step back and across, and hit square with a high elbow.','cut shot batting'],
+['Batting','Sweep and reverse sweep','Get down to the pitch of the ball and hit it in front of the pad along the ground.','sweep shot reverse sweep batting'],
+['Batting','Playing spin','Use your feet or play late and under your eyes. Read the length early.','how to play spin bowling'],
+['Batting','Playing pace and bounce','Get inside the line, keep soft hands, and leave the ball if unsure.','how to play fast bowling bounce'],
+['Batting','Leaving the ball','Judge the off stump early, get the bat out of the way and keep the head still.','leaving the ball batting'],
+['Batting','Running between wickets','Call loudly and early, run the first one hard, and turn facing the ball.','running between the wickets'],
+['Batting','Chasing and game awareness','Know the required rate, rotate the strike and cut down the dot balls.','batting chasing a target strategy'],
+['Fielding','Ground fielding (long barrier)','Get low with one knee behind the ball, eyes on it, hands together.','ground fielding long barrier'],
+['Fielding','Catching high balls','Get under it with soft hands, fingers up above the chest and down below it.','catching high catches technique'],
+['Fielding','Close catching and slips','Stay low and balanced with the hands apart, and let the ball come to you.','slip catching technique'],
+['Fielding','Boundary catch and relay','Stay balanced inside the rope. If you cannot hold it, flick it up for a teammate.','boundary catch relay catch'],
+['Fielding','Throwing technique','Side-on, front shoulder at the target, step and throw over the top, then follow through.','cricket throwing technique'],
+['Fielding','Flat throw at the stumps','Throw low and flat at the top of the stumps, and back up every throw.','flat throw run out fielding'],
+['Fielding','Diving and sliding stops','Dive late along the ground with the hands leading, and tuck into a roll.','diving fielding technique'],
+['Fielding','Wicketkeeping basics','Stay low with the hands together and take the ball late, beside the stumps.','wicketkeeping basics'],
+['Fielding','Field communication','Call “mine”, “leave it” and “yes” loudly, and decide who backs up.','fielding communication']];
+function skillsV(){
+ const k=skd(),done=SK.filter(s=>k.st[s[1]]==='Got it').length;
+ let h=`<div class="card"><h3>Skills library</h3><div class="mut">${done} of ${SK.length} skills marked Got it. Open a skill for a quick cue and a YouTube search, then save the best videos you find.</div><div class="chips" style="margin:10px 0 0">${['All','Bowling','Batting','Fielding'].map(g=>`<button class="chip${SF===g?' on':''}" data-a="sf" data-v="${g}">${g}</button>`).join('')}</div></div>`;
+ SK.forEach((s,i)=>{if(SF!=='All'&&s[0]!==SF)return;
+  const st=k.st[s[1]]||ST[0],vs=k.vid[s[1]]||[],d=SV[i]||{};
+  h+=`<div class="card"><details data-sk="${i}"${SO[i]?' open':''}><summary><b>${esc(s[1])}</b> <span class="mut">${s[0]}, ${st}${vs.length?', '+vs.length+' saved':''}</span></summary><p>${esc(s[2])}</p><div class="row"><select data-st="${i}" aria-label="Status">${opts(ST,st)}</select><a href="https://www.youtube.com/results?search_query=${encodeURIComponent(s[3]+' cricket coaching')}" target="_blank" rel="noopener" style="align-self:center">Search YouTube</a></div>`;
+  h+=vs.map(v=>`<div class="ln"><a href="${esc(v.u)}" target="_blank" rel="noopener">${esc(v.t)}</a><button data-a="skdel" data-v="${i}:${v.id}">Remove</button></div>`).join('');
+  h+=`<div class="row" style="margin-top:8px"><input placeholder="Video title" data-sv="${i}:t" value="${esc(d.t||'')}" aria-label="Video title"><input placeholder="YouTube link" data-sv="${i}:u" value="${esc(d.u||'')}" aria-label="Video link"><button data-a="skadd" data-v="${i}">Save</button></div></details></div>`;
+ });
+ return h;
+}
+const RULES=[
+['The basics',['Two teams of 11 play. One team bats and tries to score runs while the other bowls and fields to get batters out. The pitch is 22 yards long with stumps at each end.','An innings ends when 10 batters are out, the overs run out, or the batting side declares (in longer formats). The team with more runs wins. If the side batting second passes the target, it wins by the number of wickets it has left.']],
+['Overs and bowling',['An over is six legal balls bowled by one bowler from one end. The next over is bowled from the other end by a different bowler, and nobody bowls two overs in a row.','Wides and no-balls are not legal balls, so they are bowled again.','A bowler must bowl, not throw. The arm can straighten by no more than 15 degrees during the delivery.']],
+['Scoring',['Batters score by running between the creases. A ball that crosses the boundary after bouncing counts 4. A ball that clears the boundary without bouncing counts 6.','Runs off the bat go to the batter. Extras go to the team total only.']],
+['Extras',['Wide: the ball is too wide for the batter to hit with a normal stroke. 1 run plus any runs run, and the ball is bowled again.','No-ball: for example a front-foot overstep or a high full toss above waist height. 1 run plus any runs scored, bowled again. The batter cannot be bowled, caught, LBW or stumped off it. Many limited-overs games give a free hit on the next ball after a front-foot no-ball.','Bye: the ball passes the batter and keeper and the batters run. Leg-bye: the ball hits the batter (not the bat) and they run. Neither is charged to the bowler.','Penalty runs: 5 runs for some offences, such as unfair play.']],
+['Ways to get out',['Bowled: the ball hits the stumps. Caught: a fielder catches it before it bounces. Run out: the stumps are broken while the batter is short of the crease. Stumped: the keeper breaks the stumps with the batter out of the crease. Hit wicket: the batter breaks their own stumps. LBW is explained below.','Also possible: hitting the ball twice, obstructing the field, and timed out (a new batter takes too long to arrive).','The bowler gets credit for bowled, caught, LBW, stumped and hit wicket, but not for run outs.']],
+['LBW (leg before wicket)',['A batter can be out LBW if the ball hits their body or pad before the bat, would have gone on to hit the stumps, and did not pitch outside leg stump.','The ball must hit in line with the stumps, unless the batter plays no shot, in which case it can hit outside off stump and still be out.']],
+['Fielding and the keeper',['Only the wicketkeeper may wear gloves and external leg guards. Fielders must not deliberately obstruct the batters.','In limited-overs formats there are fielding restrictions, such as how many fielders may be outside the inner circle, mostly early in the innings. The exact rules depend on the competition.']],
+['Formats',['Test: up to five days, two innings each, no over limit. ODI: 50 overs per side. T20: 20 overs per side. Local and school games can differ, so agree the rules before you start.']],
+['Rules for our practices',['Wides do not count as a ball faced. Byes and leg-byes are not charged to the bowler. Run outs are not credited to the bowler.','Agree before each session whether a mini-game gives a batter one life or several, because every dismissal counts as a time out in the stats.']]];
+const rulesV=()=>RULES.map(r=>`<div class="card"><h3>${r[0]}</h3>${r[1].map(x=>`<p style="margin:0 0 8px">${x}</p>`).join('')}</div>`).join('');
+const FPOS=[['Wicketkeeper',180,236],['Bowler',180,146],['Slip',198,240],['Second slip',214,246],['Gully',236,232],['Leg slip',160,240],['Short leg',156,208],['Silly point',206,206],['Point',248,214],['Cover',236,186],['Extra cover',224,162],['Mid-off',212,148],['Mid-on',148,148],['Midwicket',128,178],['Square leg',112,214],['Third man',235,305],['Fine leg',125,305],['Deep square leg',38,214],['Deep midwicket',58,125],['Long on',118,48],['Long off',242,48],['Deep extra cover',302,125],['Deep cover',322,185],['Deep point',320,230],['Long stop',180,328]];
+const PRE=[['Pace',['Wicketkeeper','Bowler','Slip','Second slip','Gully','Cover','Mid-off','Mid-on','Midwicket','Square leg','Fine leg']],['Defensive',['Wicketkeeper','Bowler','Point','Deep cover','Long off','Long on','Deep midwicket','Deep square leg','Fine leg','Third man','Mid-off']],['Spin',['Wicketkeeper','Bowler','Slip','Short leg','Silly point','Mid-off','Mid-on','Midwicket','Deep midwicket','Long on','Deep cover']],['Attacking',['Wicketkeeper','Bowler','Slip','Second slip','Gully','Leg slip','Short leg','Silly point','Cover','Mid-off','Mid-on']]];
+const xy=(n,lh)=>{const q=FPOS.find(z=>z[0]===n)||['',180,180];return{x:lh?360-q[1]:q[1],y:q[2]}};
+const fdd=()=>S.fd||(S.fd={lh:false,sp:true,saved:[],f:PRE[0][1].map((n,i)=>Object.assign({n:'Player '+(i+1),pos:n},xy(n,false)))});
+function fieldV(){
+ const d=fdd(),lh=d.lh;
+ let svg='<svg id="fsvg" viewBox="0 0 360 360" role="img" aria-label="Cricket field with 11 draggable players"><circle cx="180" cy="180" r="160" fill="rgba(46,107,63,.16)" stroke="var(--line)" stroke-width="2"/><circle cx="180" cy="180" r="72" fill="none" stroke="var(--line)" stroke-dasharray="4 4"/><rect x="172" y="142" width="16" height="76" fill="rgba(190,160,90,.55)"/>';
+ if(d.sp)FPOS.forEach(q=>{const x=lh?360-q[1]:q[1];svg+=`<circle cx="${x}" cy="${q[2]}" r="2.5" fill="var(--mut)"/><text x="${x}" y="${q[2]-5}" font-size="7" text-anchor="middle" fill="var(--mut)">${q[0]}</text>`});
+ d.f.forEach((o,i)=>{svg+=`<g data-fi="${i}" transform="translate(${o.x},${o.y})"><circle r="11" fill="var(--acc)" stroke="var(--card)" stroke-width="2"/><text y="4" font-size="11" font-weight="700" text-anchor="middle" fill="var(--onacc)">${i+1}</text><text y="23" font-size="9" text-anchor="middle" fill="var(--ink)">${esc((o.n||'').slice(0,10))}</text></g>`});
+ svg+='</svg>';
+ let h=`<div class="card"><h3>Fielding simulator</h3><div class="mut">Bowler at the top, batter at the bottom. Drag a player anywhere, or pick a position from the list below the field.</div><div class="chips" style="margin:10px 0 0">${PRE.map((x,i)=>`<button class="chip" data-a="fpre" data-v="${i}">${x[0]}</button>`).join('')}<button class="chip${lh?' on':''}" aria-pressed="${lh}" data-a="flh">Left-hand batter</button><button class="chip${d.sp?' on':''}" aria-pressed="${d.sp}" data-a="fsp">Position labels</button><button class="chip" data-a="fnames">Use my player names</button></div></div><div class="card">${svg}</div>`;
+ h+='<div class="card"><h3>Players</h3>'+d.f.map((o,i)=>`<div class="g2"><input data-fn="${i}" value="${esc(o.n)}" maxlength="20" aria-label="Player ${i+1} name"><select data-fp="${i}" aria-label="Position for player ${i+1}">${opts(FPOS.map(q=>q[0]),o.pos,'(custom)')}</select></div>`).join('')+'</div>';
+ h+=`<div class="card"><h3>Saved layouts</h3><div class="row"><input id="fsn" placeholder="Layout name" maxlength="30" aria-label="Layout name"><button data-a="fsave">Save layout</button></div>`+(d.saved.map(x=>`<div class="ln"><b>${esc(x.name)}</b><div class="row" style="flex:none"><button data-a="fload" data-v="${x.id}">Load</button><button class="${armed==='f'+x.id?'danger':''}" data-a="fdel" data-v="${x.id}">${armed==='f'+x.id?'Sure?':'Delete'}</button></div></div>`).join('')||'<div class="mut">None saved yet.</div>')+'</div>';
+ return h;
+}
+function render(){
+ $('tabs').innerHTML=[['log','Log'],['stats','Stats'],['prog','Progress'],['skills','Skills'],['field','Field'],['rules','Rules'],['work','Workout'],['data','Data']].concat(S.players.map(p=>['p:'+p,p])).map(t=>`<button class="${view===t[0]?'on':''}" data-a="tab" data-v="${esc(t[0])}">${esc(t[1])}</button>`).join('');
+ const n=note;note='';const NH=n?`<div class="card" role="status" id="msg">${esc(n)}</div>`:'';
+ $('app').innerHTML=view==='log'?logV(NH):NH+(view.startsWith('p:')?()=>playerV(view.slice(2)):{stats:statsV,prog:progV,skills:skillsV,field:fieldV,rules:rulesV,work:workV,data:dataV}[view])();
+ if(n&&$('msg'))$('msg').scrollIntoView({block:'nearest'});
+}
+
+document.addEventListener('click',e=>{
+ if(e.target.id==='jt'){e.target.select();return}
+ const t=e.target.closest('[data-a]');if(!t)return;const a=t.dataset.a,v=t.dataset.v;
+ if(a!=='del'&&a!=='reset'&&a!=='dl'&&a!=='fdel')armed='';
+ if(a==='tab'){view=v;render()}
+ else if(a==='new'){const s={id:Date.now(),date:nd||today(),bat:[],bowl:[],ext:{}};S.sessions.push(s);S.cur=s.id;save();render()}
+ else if(a==='addp')addP();
+ else if(a==='sf'){SF=v;render()}
+ else if(a==='skadd'){const d=SV[v]||{},u=(d.u||'').trim();if(!/^https?:\/\//i.test(u)){note='Paste the full video link, starting with https://';return render()}const k=skd(),n=SK[+v][1];(k.vid[n]=k.vid[n]||[]).push({id:uid(),t:(d.t||'').trim()||u,u});SV[v]={};SO[v]=true;save();render()}
+ else if(a==='skdel'){const q=v.split(':'),k=skd(),n=SK[+q[0]][1];k.vid[n]=(k.vid[n]||[]).filter(x=>String(x.id)!==q[1]);SO[q[0]]=true;save();render()}
+ else if(a==='fpre'){const d=fdd();PRE[+v][1].forEach((n,i)=>{const o=d.f[i];o.pos=n;Object.assign(o,xy(n,d.lh))});save();render()}
+ else if(a==='flh'){const d=fdd();d.lh=!d.lh;d.f.forEach(o=>o.x=360-o.x);save();render()}
+ else if(a==='fsp'){const d=fdd();d.sp=!d.sp;save();render()}
+ else if(a==='fnames'){const d=fdd();d.f.forEach((o,i)=>{if(S.players[i])o.n=S.players[i]});save();render()}
+ else if(a==='fsave'){const d=fdd(),n=$('fsn').value.trim();if(!n){note='Name the layout first.';return render()}d.saved.push({id:uid(),name:n,lh:d.lh,f:JSON.parse(JSON.stringify(d.f))});save();note='Saved layout: '+n+'.';render()}
+ else if(a==='fload'){const d=fdd(),x=d.saved.find(z=>String(z.id)===v);if(x){d.lh=x.lh;d.f=JSON.parse(JSON.stringify(x.f));save()}render()}
+ else if(a==='fdel'){const d=fdd();if(armed==='f'+v){d.saved=d.saved.filter(z=>String(z.id)!==v);armed='';save()}else armed='f'+v;render()}
+ else if(a==='wdone'){const w=wkd();w.done[v]=!w.done[v];save();render()}
+ else if(a==='wchk'){const w=wkd();w.chk[v]=!w.chk[v];save();render()}
+ else if(a==='wadd'){const d=WX[v]||{};if(!(d.n||'').trim()){note='Type an exercise name first.';return render()}const w=wkd();(w.ex[v]=w.ex[v]||[]).push({id:uid(),n:d.n.trim(),d:(d.d||'').trim()});WX[v]={};save();render()}
+ else if(a==='wdel'){const q=v.split(':'),w=wkd();w.ex[q[0]]=(w.ex[q[0]]||[]).filter(e=>String(e.id)!==q[1]);save();render()}
+ else if(a==='tog'){const k=v[0]==='a'?'ba':'bo',p=S.players[+v.slice(2)],i=R[k].indexOf(p);if(i<0)R[k].push(p);else R[k].splice(i,1);if(k==='ba'&&!R.t)R.bo=S.players.filter(q=>!R.ba.includes(q));if(k==='bo')R.t=true;render()}
+ else if(a==='go'){if(!R.ba.length&&!R.bo.length){note='Pick who batted and who bowled first.';return render()}R.ba.forEach(p=>{if(!R.db[p])R.db[p]={r:'',bf:'',d:'',f4:'',f6:'',bo:[]}});R.bo.forEach(p=>{if(!R.dw[p])R.dw[p]={o:'',r:'',w:'',m:'',wd:'',nb:'',d:''}});R.st='enter';render()}
+ else if(a==='back'){R.st='pick';render()}
+ else if(a==='ado'){R.db[R.ba[+v]].bo.push({t:'Bowled',b:'',f:''});render()}
+ else if(a==='rdo'){R.db[R.ba[+v]].bo.pop();render()}
+ else if(a==='sinn')saveInn();
+ else if(a==='dl'){const s=cur();if(armed===v){const k=v[0]==='b'?'bat':'bowl';s[k]=(s[k]||[]).filter(l=>'x'+l.id!=='x'+v.slice(1));armed='';save()}else armed=v;render()}
+ else if(a==='del'){if(armed==='d'+v){S.sessions=S.sessions.filter(s=>String(s.id)!==v);if(String(S.cur)===v)S.cur=S.sessions.length?S.sessions[S.sessions.length-1].id:null;armed='';save()}else armed='d'+v;render()}
+ else if(a==='reset'){if(armed==='reset'){S={players:[],sessions:[],cur:null};R=R0();armed='';save();note='All data erased.'}else armed='reset';render()}
+ else if(a==='imp'){try{const o=JSON.parse($('ji').value);if(!Array.isArray(o.players)||!Array.isArray(o.sessions))throw 0;S.players=o.players;S.sessions=o.sessions;if(o.wk)S.wk=o.wk;if(o.sk)S.sk=o.sk;if(o.fd)S.fd=o.fd;S.cur=o.sessions.length?o.sessions[o.sessions.length-1].id:null;save();note='Imported '+o.sessions.length+' practices.'}catch(x){note='That text is not a valid backup.'}render()}
+});
+const upd=e=>{const t=e.target,d=t.dataset;
+ if(d.b){const q=d.b.split(':');R.db[R.ba[+q[0]]][q[1]]=t.value}
+ else if(d.w){const q=d.w.split(':');R.dw[R.bo[+q[0]]][q[1]]=t.value}
+ else if(d.o){const q=d.o.split(':');R.db[R.ba[+q[0]]].bo[+q[1]][q[2]]=t.value}
+ else if(d.fn){fdd().f[+d.fn].n=t.value;save()}
+ else if(d.fp){const o=fdd().f[+d.fp];o.pos=t.value;if(t.value)Object.assign(o,xy(t.value,fdd().lh));save()}
+ else if(d.sv){const q=d.sv.split(':');(SV[q[0]]=SV[q[0]]||{})[q[1]]=t.value}
+ else if(d.st){skd().st[SK[+d.st][1]]=t.value;save()}
+ else if(d.wx){const q=d.wx.split(':');(WX[q[0]]=WX[q[0]]||{})[q[1]]=t.value}
+ else if(d.x){const s=cur();if(s){s.ext=s.ext||{};s.ext[d.x]=Math.max(0,parseInt(t.value,10)||0);save()}}};
+document.addEventListener('input',upd);
+document.addEventListener('change',e=>{
+ upd(e);const ds=e.target.dataset;if(ds.fn||ds.fp||ds.st){render();return}const k=ds.k;if(!k)return;const v=e.target.value;
+ if(k==='ss')S.cur=+v;else if(k==='nd')nd=v;else if(k==='pl')pl=v;
+ save();render();
+});
+document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='np')addP()});
+let drag=null;
+document.addEventListener('toggle',e=>{const d=e.target;if(d.dataset&&d.dataset.sk!=null)SO[d.dataset.sk]=d.open},true);
+document.addEventListener('pointerdown',e=>{const g=e.target.closest&&e.target.closest('[data-fi]');if(!g)return;drag={i:+g.dataset.fi,g,m:false};try{g.setPointerCapture(e.pointerId)}catch(x){}e.preventDefault()});
+document.addEventListener('pointermove',e=>{if(!drag)return;const s=$('fsvg'),pt=s.createSVGPoint();pt.x=e.clientX;pt.y=e.clientY;const q=pt.matrixTransform(s.getScreenCTM().inverse()),o=fdd().f[drag.i];o.x=Math.max(12,Math.min(348,Math.round(q.x)));o.y=Math.max(12,Math.min(348,Math.round(q.y)));drag.m=true;drag.g.setAttribute('transform','translate('+o.x+','+o.y+')')});
+const endDrag=()=>{if(!drag)return;if(drag.m)fdd().f[drag.i].pos='';drag=null;save();render()};
+document.addEventListener('pointerup',endDrag);document.addEventListener('pointercancel',endDrag);
+render();
+})();
+</script></body></html>
